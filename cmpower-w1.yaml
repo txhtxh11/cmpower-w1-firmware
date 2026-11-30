@@ -40,10 +40,16 @@ esphome:
     build_flags:
       - "-D HOMEKIT_LOG_LEVEL=0 -D ARDUINO_HOMEKIT_LOWROM"
   on_boot:
-    priority: 800
-    then:
-      - lambda: |-
-          WiFi.setPhyMode(WIFI_PHY_MODE_11G);
+    - priority: 800
+      then:
+        - lambda: |-
+            WiFi.setPhyMode(WIFI_PHY_MODE_11G);
+    - priority: -100
+      then:
+        - lambda: |-
+            if (!id(bemfa_master_topic_cfg).state.empty()) id(bemfa_master_topic) = id(bemfa_master_topic_cfg).state;
+            if (!id(bemfa_slave_topic_cfg).state.empty()) id(bemfa_slave_topic) = id(bemfa_slave_topic_cfg).state;
+            id(bemfa_topics_ready) = false;
 
 esp8266:
   board: esp12e
