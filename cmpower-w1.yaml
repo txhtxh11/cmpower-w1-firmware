@@ -196,8 +196,12 @@ text:
     on_value:
       then:
         - lambda: |-
-            if (x.empty()) return;
             auto *m = id(bemfa_mqtt);
+            if (x.empty()) {
+              m->disable();
+              global_preferences->sync();
+              return;
+            }
             m->disable();
             m->set_username(x);
             m->set_password(x);
