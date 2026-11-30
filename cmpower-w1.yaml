@@ -110,25 +110,69 @@ mqtt:
   topic_prefix: "esphome_bridge"   # 巴法只认下面的裸话题，这个前缀只是 ESPHome 要求非空
   discovery: false
   on_connect:
+    - lambda: |-
+        auto *m = id(bemfa_mqtt);
+        if (!id(bemfa_topics_ready)) {
+          if (!id(bemfa_master_topic_cfg).state.empty()) id(bemfa_master_topic) = id(bemfa_master_topic_cfg).state;
+          if (!id(bemfa_slave_topic_cfg).state.empty()) id(bemfa_slave_topic) = id(bemfa_slave_topic_cfg).state;
+          m->subscribe(id(bemfa_master_topic), [](const std::string &, const std::string &payload) {
+            if (payload == "on") id(id_relay_master_logic).turn_on();
+            else if (payload == "off") id(id_relay_master_logic).turn_off();
+          });
+          m->subscribe(id(bemfa_slave_topic), [](const std::string &, const std::string &payload) {
+            if (payload == "on") id(id_relay_slave_logic).turn_on();
+            else if (payload == "off") id(id_relay_slave_logic).turn_off();
+          });
+          id(bemfa_topics_ready) = true;
+        }
     - mqtt.publish:
-        topic: cmpw1006/set
+        topic: !lambda 'return id(bemfa_master_topic) + "/set";'
         payload: !lambda 'return id(id_relay_master_real).state ? "on" : "off";'
     - mqtt.publish:
-        topic: cmpw2006/set
+        topic: !lambda 'return id(bemfa_slave_topic) + "/set";'
         payload: !lambda 'return (id(id_relay_master_real).state && id(id_relay_slave_real).state) ? "on" : "off";'
-  on_message:
-    - topic: cmpw1006
-      then:
-        - lambda: |-
-            if (x == "on") { id(id_relay_master_logic).turn_on(); }
-            else if (x == "off") { id(id_relay_master_logic).turn_off(); }
-    - topic: cmpw2006
-      then:
-        - lambda: |-
-            if (x == "on") { id(id_relay_slave_logic).turn_on(); }
-            else if (x == "off") { id(id_relay_slave_logic).turn_off(); }
 text:
   # 运行时可改巴法云私钥：设备网页填好后按回车/点空白处保存，自动重连；清空并重启 = 回到上面 mqtt 里的出厂 UID
+  - platform: template
+    id: bemfa_master_topic_cfg
+    name: "巴法云总控主题 (Master)"
+    icon: "mdi:tag-text"
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "cmpw1006"
+    min_length: 1
+    max_length: 64
+    mode: text
+    web_server:
+      sorting_group_id: grp_bemfa
+      sorting_weight: 2
+    on_value:
+      then:
+        - lambda: |-
+            if (x.empty()) return;
+            global_preferences->sync();
+            ESP_LOGI("bemfa", "Master topic saved; restart to apply");
+  - platform: template
+    id: bemfa_slave_topic_cfg
+    name: "巴法云分控主题 (Slave)"
+    icon: "mdi:tag-text"
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "cmpw2006"
+    min_length: 1
+    max_length: 64
+    mode: text
+    web_server:
+      sorting_group_id: grp_bemfa
+      sorting_weight: 3
+    on_value:
+      then:
+        - lambda: |-
+            if (x.empty()) return;
+            global_preferences->sync();
+            ESP_LOGI("bemfa", "Slave topic saved; restart to apply");
   - platform: template
     id: bemfa_uid_cfg
     name: "巴法云私钥 UID"
@@ -142,7 +186,7 @@ text:
     mode: text
     web_server:
       sorting_group_id: grp_bemfa
-      sorting_weight: 3
+      sorting_weight: 4
     on_value:
       then:
         - lambda: |-
@@ -176,6 +220,18 @@ globals:
     type: float
     restore_value: no
     initial_value: '0.0'
+  - id: bemfa_master_topic
+    type: std::string
+    restore_value: no
+    initial_value: '"cmpw1006"'
+  - id: bemfa_slave_topic
+    type: std::string
+    restore_value: no
+    initial_value: '"cmpw2006"'
+  - id: bemfa_topics_ready
+    type: bool
+    restore_value: no
+    initial_value: 'false'
 
 text_sensor:
   - platform: template
@@ -188,16 +244,6 @@ text_sensor:
     web_server:
       sorting_group_id: grp_bemfa
       sorting_weight: 1
-  - platform: template
-    name: "主题"
-    icon: "mdi:format-list-bulleted"
-    entity_category: config
-    update_interval: 1h
-    lambda: |-
-      return std::string("cmpw1006 总控 / cmpw2006 分控");
-    web_server:
-      sorting_group_id: grp_bemfa
-      sorting_weight: 2
   - platform: wifi_info
     ssid:
       name: SSID 名称
@@ -329,13 +375,13 @@ switch:
       - button.press: id_trigger_relay_enable
       - lambda: "if(id(id_relay_slave_real).state) id(id_led_white).turn_on().perform();"
       - mqtt.publish:
-          topic: cmpw1006/set
+          topic: !lambda 'return id(bemfa_master_topic) + "/set";'
           payload: "on"
     on_turn_off:
       - button.press: id_trigger_relay_enable
       - lambda: "id(id_led_white).turn_off().perform();"
       - mqtt.publish:
-          topic: cmpw1006/set
+          topic: !lambda 'return id(bemfa_master_topic) + "/set";'
           payload: "off"
 
   - platform: output
@@ -346,13 +392,13 @@ switch:
       - button.press: id_trigger_relay_enable
       - lambda: "if(id(id_relay_master_real).state) id(id_led_white).turn_on().perform();"
       - mqtt.publish:
-          topic: cmpw2006/set
+          topic: !lambda 'return id(bemfa_slave_topic) + "/set";'
           payload: !lambda 'return (id(id_relay_master_real).state && id(id_relay_slave_real).state) ? "on" : "off";'
     on_turn_off:
       - button.press: id_trigger_relay_enable
       - lambda: "id(id_led_white).turn_off().perform();"
       - mqtt.publish:
-          topic: cmpw2006/set
+          topic: !lambda 'return id(bemfa_slave_topic) + "/set";'
           payload: "off"
 
   - platform: restart
