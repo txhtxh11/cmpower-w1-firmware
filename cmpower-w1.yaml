@@ -37,6 +37,8 @@ esphome:
   platformio_options:
     board_build.f_cpu: 160000000L
     board_build.ldscript: eagle.flash.4m1m.ld
+    lib_deps:
+      - ESP8266mDNS
     build_flags:
       - "-D HOMEKIT_LOG_LEVEL=0 -D ARDUINO_HOMEKIT_LOWROM"
   on_boot:
@@ -110,6 +112,10 @@ logger:
 
 api:
   reboot_timeout: 0s
+
+# ESPHome 自己的 mDNS 会和 HomeKit HAP 的 mDNS 抢 5353，关闭后让 HomeKit 广播
+mdns:
+  disabled: true
 
 ota:
   - platform: esphome
@@ -225,6 +231,9 @@ text:
     min_length: 0
     max_length: 64
     mode: text
+    web_server:
+      sorting_group_id: grp_bemfa
+      sorting_weight: 1
     on_value:
       then:
         - lambda: |-
@@ -261,9 +270,6 @@ text:
     min_length: 0
     max_length: 1
     mode: text
-    web_server:
-      sorting_group_id: grp_bemfa
-      sorting_weight: 1
 
 
 time:
@@ -450,7 +456,7 @@ button:
 
 switch:
   - platform: template
-    name: "⚡总开关 Master Switch"
+    name: "M总(M)"
     id: id_relay_master_logic
     web_server:
       sorting_group_id: grp_switch
@@ -463,7 +469,7 @@ switch:
       - switch.turn_off: id_relay_master_real
 
   - platform: template
-    name: "🔌分路开关 Slave Switch"
+    name: "S分(S)"
     id: id_relay_slave_logic
     web_server:
       sorting_group_id: grp_switch

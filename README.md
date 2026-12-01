@@ -20,8 +20,8 @@
 
 编译环境：ESPHome 2026.11.x，ESP8266 4MB。
 
-- Flash：**753,500 B / 72.1%**
-- 静态 RAM：**43,484 B / 53.1%**
+- Flash：**752,188 B / 72.0%**
+- 静态 RAM：**43,404 B / 53.0%**
 
 ## 功能
 
@@ -32,6 +32,8 @@
 - 主题默认建议值：MAC 后 6 位 + `1`/`2` + `006`，例如 `26F7A01006` / `26F7A02006`
 - 设备网页（web_server v3 内嵌，不依赖外部 JS）
 - API / OTA / logger / captive_portal
+- HomeKit 名称：`MAC6M总` / `MAC6S分`，例如 `27013DM总` / `27013DS分`
+- 关闭 ESPHome mDNS、保留 HomeKit HAP 的 mDNS 广播
 - 首次启动两路 ON；之后重启/断电恢复上次状态（分路依赖总路供电，先总后分）
 - 空 UID 时 `mqtt.enable_on_boot: false`，不会拿空私钥去连巴法云
 
