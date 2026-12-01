@@ -196,7 +196,13 @@ text:
               return;
             }
             global_preferences->sync();
-            ESP_LOGI("bemfa", "Master topic saved; restart to apply");
+            if (!id(bemfa_uid_cfg).state.empty()) {
+              id(bemfa_topics_ready) = false;
+              auto *m = id(bemfa_mqtt);
+              m->disable();
+              m->enable();
+            }
+            ESP_LOGI("bemfa", "Master topic saved; reconnecting MQTT");
   - platform: template
     id: bemfa_slave_topic_cfg
     name: "巴法云分控主题 (Slave)"
@@ -219,7 +225,13 @@ text:
               return;
             }
             global_preferences->sync();
-            ESP_LOGI("bemfa", "Slave topic saved; restart to apply");
+            if (!id(bemfa_uid_cfg).state.empty()) {
+              id(bemfa_topics_ready) = false;
+              auto *m = id(bemfa_mqtt);
+              m->disable();
+              m->enable();
+            }
+            ESP_LOGI("bemfa", "Slave topic saved; reconnecting MQTT");
   - platform: template
     id: bemfa_uid_cfg
     name: "巴法云私钥 UID"
@@ -429,6 +441,19 @@ light:
     internal: true
 
 button:
+  - platform: template
+    name: "巴法云重连 (MQTT Reconnect)"
+    icon: "mdi:reload"
+    web_server:
+      sorting_group_id: grp_bemfa
+      sorting_weight: 8
+    on_press:
+      - lambda: |-
+          if (id(bemfa_uid_cfg).state.empty()) return;
+          id(bemfa_topics_ready) = false;
+          auto *m = id(bemfa_mqtt);
+          m->disable();
+          m->enable();
   - platform: template
     name: "重置 HomeKit"
     web_server:
