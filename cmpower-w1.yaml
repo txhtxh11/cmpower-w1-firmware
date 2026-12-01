@@ -554,6 +554,9 @@ switch:
       - button.press: id_trigger_relay_enable
       - lambda: |-
           id(id_led_white).turn_off().perform();
+          if (id(id_relay_save_ready)) {
+            id(id_relay_slave_saved4).make_call().set_value("0").perform(); global_preferences->sync();
+          }
       - mqtt.publish:
           topic: !lambda 'return id(bemfa_slave_topic) + "/set";'
           payload: "off"
