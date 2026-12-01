@@ -49,6 +49,17 @@ esphome:
         - lambda: |-
             if (!id(bemfa_master_topic_cfg).state.empty()) id(bemfa_master_topic) = id(bemfa_master_topic_cfg).state;
             if (!id(bemfa_slave_topic_cfg).state.empty()) id(bemfa_slave_topic) = id(bemfa_slave_topic_cfg).state;
+            uint8_t mac[6];
+            WiFi.macAddress(mac);
+            char mac6[7];
+            snprintf(mac6, sizeof(mac6), "%02X%02X%02X", mac[3], mac[4], mac[5]);
+            id(bemfa_mac6) = mac6;
+            if (id(id_relay_master_saved4).state != "0" && id(id_relay_master_saved4).state != "1") id(id_relay_master_saved4).make_call().set_value("1").perform();
+            if (id(id_relay_slave_saved4).state != "0" && id(id_relay_slave_saved4).state != "1") id(id_relay_slave_saved4).make_call().set_value("1").perform();
+            if (id(id_relay_master_saved4).state == "0") id(id_relay_master_real).turn_off(); else id(id_relay_master_real).turn_on();
+            if (id(id_relay_slave_saved4).state == "0") id(id_relay_slave_real).turn_off(); else id(id_relay_slave_real).turn_on();
+            id(id_relay_master_logic).publish_state(id(id_relay_master_real).state);
+            id(id_relay_slave_logic).publish_state(id(id_relay_master_real).state && id(id_relay_slave_real).state);
             id(bemfa_topics_ready) = false;
 
 esp8266:
@@ -56,7 +67,21 @@ esp8266:
   restore_from_flash: true
 
 preferences:
-  flash_write_interval: 5min
+  flash_write_interval: 1s
+
+interval:
+  - interval: 2s
+    then:
+      - lambda: |-
+          if (!id(id_relay_apply_done)) {
+            id(id_relay_apply_done) = true;
+            if (id(id_relay_master_saved4).state == "0") id(id_relay_master_real).turn_off(); else id(id_relay_master_real).turn_on();
+            if (id(id_relay_slave_saved4).state == "0") id(id_relay_slave_real).turn_off(); else id(id_relay_slave_real).turn_on();
+            id(id_relay_save_ready) = true;
+          }
+          global_preferences->sync();
+          id(id_relay_master_logic).publish_state(id(id_relay_master_real).state);
+          id(id_relay_slave_logic).publish_state(id(id_relay_master_real).state && id(id_relay_slave_real).state);
 
 external_components:
   - source:
@@ -121,14 +146,18 @@ mqtt:
         if (!id(bemfa_topics_ready)) {
           if (!id(bemfa_master_topic_cfg).state.empty()) id(bemfa_master_topic) = id(bemfa_master_topic_cfg).state;
           if (!id(bemfa_slave_topic_cfg).state.empty()) id(bemfa_slave_topic) = id(bemfa_slave_topic_cfg).state;
-          m->subscribe(id(bemfa_master_topic), [](const std::string &, const std::string &payload) {
-            if (payload == "on") id(id_relay_master_logic).turn_on();
-            else if (payload == "off") id(id_relay_master_logic).turn_off();
-          });
-          m->subscribe(id(bemfa_slave_topic), [](const std::string &, const std::string &payload) {
-            if (payload == "on") id(id_relay_slave_logic).turn_on();
-            else if (payload == "off") id(id_relay_slave_logic).turn_off();
-          });
+          if (!id(bemfa_master_topic).empty()) {
+            m->subscribe(id(bemfa_master_topic), [](const std::string &, const std::string &payload) {
+              if (payload == "on") id(id_relay_master_logic).turn_on();
+              else if (payload == "off") id(id_relay_master_logic).turn_off();
+            });
+          }
+          if (!id(bemfa_slave_topic).empty()) {
+            m->subscribe(id(bemfa_slave_topic), [](const std::string &, const std::string &payload) {
+              if (payload == "on") id(id_relay_slave_logic).turn_on();
+              else if (payload == "off") id(id_relay_slave_logic).turn_off();
+            });
+          }
           id(bemfa_topics_ready) = true;
         }
     - mqtt.publish:
@@ -146,17 +175,20 @@ text:
     entity_category: config
     optimistic: true
     restore_value: true
-    initial_value: "cmpw1006"
-    min_length: 1
+    initial_value: ""
+    min_length: 0
     max_length: 64
     mode: text
     web_server:
       sorting_group_id: grp_bemfa
-      sorting_weight: 2
+      sorting_weight: 3
     on_value:
       then:
         - lambda: |-
-            if (x.empty()) return;
+            if (x.empty()) {
+              global_preferences->sync();
+              return;
+            }
             global_preferences->sync();
             ESP_LOGI("bemfa", "Master topic saved; restart to apply");
   - platform: template
@@ -166,17 +198,20 @@ text:
     entity_category: config
     optimistic: true
     restore_value: true
-    initial_value: "cmpw2006"
-    min_length: 1
+    initial_value: ""
+    min_length: 0
     max_length: 64
     mode: text
     web_server:
       sorting_group_id: grp_bemfa
-      sorting_weight: 3
+      sorting_weight: 4
     on_value:
       then:
         - lambda: |-
-            if (x.empty()) return;
+            if (x.empty()) {
+              global_preferences->sync();
+              return;
+            }
             global_preferences->sync();
             ESP_LOGI("bemfa", "Slave topic saved; restart to apply");
   - platform: template
@@ -190,9 +225,6 @@ text:
     min_length: 0
     max_length: 64
     mode: text
-    web_server:
-      sorting_group_id: grp_bemfa
-      sorting_weight: 4
     on_value:
       then:
         - lambda: |-
@@ -209,6 +241,29 @@ text:
             m->enable();
             global_preferences->sync();   // UID 立即落 NVS，避免填完马上断电丢失
             ESP_LOGI("bemfa", "UID updated, reconnecting MQTT");
+  - platform: template
+    id: id_relay_master_saved4
+    name: "内部总控状态 (M4)"
+    internal: true
+    optimistic: true
+    restore_value: true
+    initial_value: "1"
+    min_length: 0
+    max_length: 1
+    mode: text
+  - platform: template
+    id: id_relay_slave_saved4
+    name: "内部分控状态 (S4)"
+    internal: true
+    optimistic: true
+    restore_value: true
+    initial_value: "1"
+    min_length: 0
+    max_length: 1
+    mode: text
+    web_server:
+      sorting_group_id: grp_bemfa
+      sorting_weight: 1
 
 
 time:
@@ -230,18 +285,30 @@ globals:
     type: float
     restore_value: no
     initial_value: '0.0'
+  - id: id_relay_apply_done
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: id_relay_save_ready
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   - id: bemfa_master_topic
     type: std::string
     restore_value: no
-    initial_value: '"cmpw1006"'
+    initial_value: '""'
   - id: bemfa_slave_topic
     type: std::string
     restore_value: no
-    initial_value: '"cmpw2006"'
+    initial_value: '""'
   - id: bemfa_topics_ready
     type: bool
     restore_value: no
     initial_value: 'false'
+  - id: bemfa_mac6
+    type: std::string
+    restore_value: no
+    initial_value: '""'
 
 text_sensor:
   - platform: template
@@ -253,7 +320,37 @@ text_sensor:
       return std::string("先在巴法云控制台 → MQTT 设备云 建好这两个主题（后三位 006 = 开关）");
     web_server:
       sorting_group_id: grp_bemfa
-      sorting_weight: 1
+      sorting_weight: 2
+  - platform: template
+    name: "建议总控主题 (M)"
+    icon: "mdi:tag-text-outline"
+    entity_category: config
+    update_interval: 60s
+    lambda: |-
+      return id(bemfa_mac6) + "1006";
+    web_server:
+      sorting_group_id: grp_bemfa
+      sorting_weight: 5
+  - platform: template
+    name: "建议分控主题 (S)"
+    icon: "mdi:tag-text-outline"
+    entity_category: config
+    update_interval: 60s
+    lambda: |-
+      return id(bemfa_mac6) + "2006";
+    web_server:
+      sorting_group_id: grp_bemfa
+      sorting_weight: 6
+  - platform: template
+    name: "主题命名说明"
+    icon: "mdi:help-circle-outline"
+    entity_category: config
+    update_interval: 1h
+    lambda: |-
+      return std::string("格式：[名称][三位品类编号]，006=开关；文档：https://cloud.bemfa.com/docs/src/index_device.html");
+    web_server:
+      sorting_group_id: grp_bemfa
+      sorting_weight: 7
   - platform: wifi_info
     ssid:
       name: SSID 名称
@@ -362,6 +459,7 @@ switch:
     turn_on_action:
       - switch.turn_on: id_relay_master_real
     turn_off_action:
+      - switch.turn_off: id_relay_slave_real
       - switch.turn_off: id_relay_master_real
 
   - platform: template
@@ -372,24 +470,36 @@ switch:
       sorting_weight: 20
     lambda: "return id(id_relay_master_real).state && id(id_relay_slave_real).state;"
     turn_on_action:
-      - switch.turn_on: id_relay_slave_real
       - switch.turn_on: id_relay_master_real
+      - switch.turn_on: id_relay_slave_real
     turn_off_action:
       - switch.turn_off: id_relay_slave_real
 
   - platform: output
     id: id_relay_master_real
     output: id_pin_relay_master
+    restore_mode: RESTORE_DEFAULT_ON
     internal: true
     on_turn_on:
       - button.press: id_trigger_relay_enable
-      - lambda: "if(id(id_relay_slave_real).state) id(id_led_white).turn_on().perform();"
+      - lambda: |-
+          if(id(id_relay_slave_real).state) id(id_led_white).turn_on().perform();
+          if (id(id_relay_save_ready)) {
+            id(id_relay_master_saved4).make_call().set_value("1").perform(); global_preferences->sync();
+          }
       - mqtt.publish:
           topic: !lambda 'return id(bemfa_master_topic) + "/set";'
           payload: "on"
     on_turn_off:
       - button.press: id_trigger_relay_enable
-      - lambda: "id(id_led_white).turn_off().perform();"
+      - lambda: |-
+          id(id_led_white).turn_off().perform();
+          if (id(id_relay_save_ready)) {
+            id(id_relay_slave_saved4).make_call().set_value("0").perform(); global_preferences->sync();
+          }
+          if (id(id_relay_save_ready)) {
+            id(id_relay_master_saved4).make_call().set_value("0").perform(); global_preferences->sync();
+          }
       - mqtt.publish:
           topic: !lambda 'return id(bemfa_master_topic) + "/set";'
           payload: "off"
@@ -397,16 +507,22 @@ switch:
   - platform: output
     id: id_relay_slave_real
     output: id_pin_relay_slave
+    restore_mode: RESTORE_DEFAULT_ON
     internal: true
     on_turn_on:
       - button.press: id_trigger_relay_enable
-      - lambda: "if(id(id_relay_master_real).state) id(id_led_white).turn_on().perform();"
+      - lambda: |-
+          if(id(id_relay_master_real).state) id(id_led_white).turn_on().perform();
+          if (id(id_relay_save_ready)) {
+            id(id_relay_slave_saved4).make_call().set_value("1").perform(); global_preferences->sync();
+          }
       - mqtt.publish:
           topic: !lambda 'return id(bemfa_slave_topic) + "/set";'
           payload: !lambda 'return (id(id_relay_master_real).state && id(id_relay_slave_real).state) ? "on" : "off";'
     on_turn_off:
       - button.press: id_trigger_relay_enable
-      - lambda: "id(id_led_white).turn_off().perform();"
+      - lambda: |-
+          id(id_led_white).turn_off().perform();
       - mqtt.publish:
           topic: !lambda 'return id(bemfa_slave_topic) + "/set";'
           payload: "off"
